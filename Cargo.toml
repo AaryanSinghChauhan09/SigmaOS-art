@@ -8,3 +8,7 @@ description = "SigmaOS art component"
 [lib]
 name = "art"
 path = "src/lib.rs"
+
+[[bin]]
+name = "SigmaOS-art"
+path = "src/main.rs"

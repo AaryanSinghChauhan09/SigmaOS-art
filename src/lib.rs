@@ -1,241 +1,172 @@
-#![forbid(unsafe_code)]
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-art: art component model.
+//! SigmaOS-art — image asset identification and basic analysis.
 //!
-//! Real implementation: art_items, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Magic-byte sniffing for PNG/JPEG/GIF/WebP/SVG/ICO/PPM/AVIF,
+//! plus PPM pixel access for palette/statistics. Inspired by
+//! `file` magic rules and netpbm conventions.
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::path::Path;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArtItem {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub detail: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+    Svg,
+    Ico,
+    Ppm,
+    Avif,
+    Bmp,
+    Tiff,
+    Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
-}
-
-#[derive(Debug)]
-pub enum ArtError {
-    EmptyArtItemName,
-    DuplicateArtItem(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
-}
-
-impl fmt::Display for ArtError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Format {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::EmptyArtItemName => write!(f, "art_item name must not be empty"),
-            Self::DuplicateArtItem(id) => write!(f, "duplicate art_item {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
+            Format::Png => "PNG",
+            Format::Jpeg => "JPEG",
+            Format::Gif => "GIF",
+            Format::Webp => "WebP",
+            Format::Svg => "SVG",
+            Format::Ico => "ICO",
+            Format::Ppm => "PPM",
+            Format::Avif => "AVIF",
+            Format::Bmp => "BMP",
+            Format::Tiff => "TIFF",
+            Format::Unknown => "unknown",
         }
+    }
+    pub fn is_vector(self) -> bool {
+        matches!(self, Format::Svg)
     }
 }
 
-impl std::error::Error for ArtError {}
-
-pub struct Art {
-    pub name: String,
-    art_items: BTreeMap<String, ArtItem>,
-    events: BTreeMap<String, Event>,
-}
-
-impl Art {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            art_items: BTreeMap::new(),
-            events: BTreeMap::new(),
-        }
+/// Sniff format from magic bytes (first 16).
+pub fn sniff(head: &[u8]) -> Format {
+    if head.len() < 4 {
+        return Format::Unknown;
     }
-
-    pub fn add_art_item(&mut self, item: ArtItem) -> Result<(), ArtError> {
-        if item.name.trim().is_empty() {
-            return Err(ArtError::EmptyArtItemName);
-        }
-        let id = item.id.clone();
-        if self.art_items.contains_key(&id) {
-            return Err(ArtError::DuplicateArtItem(id.clone()));
-        }
-        self.art_items.insert(id, item);
-        Ok(())
-    }
-
-    pub fn art_item_count(&self) -> usize {
-        self.art_items.len()
-    }
-
-    pub fn get_art_item(&self, id: &str) -> Option<&ArtItem> {
-        self.art_items.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), ArtError> {
-        if event.subject.trim().is_empty() {
-            return Err(ArtError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn art_items(&self) -> impl Iterator<Item = &ArtItem> {
-        self.art_items.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.art_items.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, ArtError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(ArtError::Io(e)),
-        };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || ArtError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_art_item(ArtItem {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
-                }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
-                }
-                _ => return Err(bad()),
+    match &head[..4.min(head.len())] {
+        [0x89, b'P', b'N', b'G'] => Format::Png,
+        [0xFF, 0xD8, 0xFF, _] => Format::Jpeg,
+        [b'G', b'I', b'F', b'8'] => Format::Gif,
+        [b'R', b'I', b'F', b'F'] if head.len() > 11 && &head[8..12] == b"WEBP" => Format::Webp,
+        [b'%', b'P', b'P', b'M'] | [b'P', b'6', b' ', _] | [b'P', b'3', b' ', _] => Format::Ppm,
+        [0x00, 0x00, 0x01, 0x00] => Format::Ico,
+        [b'B', b'M', _, _] => Format::Bmp,
+        [b'I', b'I', 0x2A, 0x00] | [b'M', b'M', 0x00, 0x2A] => Format::Tiff,
+        [b'f', b't', b'y', b'p'] if head.len() > 11 => {
+            // ISOBMFF: check brand at offset 8
+            if &head[8..12] == b"avif" || &head[8..12] == b"avis" {
+                Format::Avif
+            } else {
+                Format::Unknown
             }
         }
-        Ok(store)
+        _ => {
+            // SVG: text starting with <svg or <?xml ... <svg
+            if head.starts_with(b"<svg") || head.starts_with(b"<?xml") {
+                Format::Svg
+            } else {
+                Format::Unknown
+            }
+        }
     }
+}
+
+/// Identify file by path.
+pub fn identify(path: &Path) -> Format {
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return Format::Unknown;
+    };
+    use std::io::Read;
+    let mut buf = [0u8; 16];
+    let n = f.read(&mut buf).unwrap_or(0);
+    sniff(&buf[..n])
+}
+
+/// Minimal binary PPM (P6) parser → pixels.
+pub struct Ppm {
+    pub w: u32,
+    pub h: u32,
+    pub maxval: u32,
+    pub data: Vec<u8>,
+}
+
+pub fn parse_ppm(bytes: &[u8]) -> Option<Ppm> {
+    // tokenize header skipping comments
+    let mut toks = Vec::new();
+    let mut i = 0;
+    while toks.len() < 4 && i < bytes.len() {
+        let c = bytes[i];
+        if c == b'#' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        let s = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        toks.push(&bytes[s..i]);
+    }
+    if toks.len() < 4 || toks[0] != b"P6" {
+        return None;
+    }
+    let w: u32 = std::str::from_utf8(toks[1]).ok()?.parse().ok()?;
+    let h: u32 = std::str::from_utf8(toks[2]).ok()?.parse().ok()?;
+    let maxval: u32 = std::str::from_utf8(toks[3]).ok()?.parse().ok()?;
+    i += 1; // single whitespace after maxval
+    let need = (w * h * 3) as usize;
+    if maxval > 255 || bytes.len() - i < need {
+        return None;
+    }
+    Some(Ppm {
+        w,
+        h,
+        maxval,
+        data: bytes[i..i + need].to_vec(),
+    })
+}
+
+/// Dominant color estimate: average RGB.
+pub fn avg_color(p: &Ppm) -> (u32, u32, u32) {
+    let (mut r, mut g, mut b) = (0u64, 0u64, 0u64);
+    let n = (p.w * p.h) as u64;
+    for px in p.data.chunks(3) {
+        r += px[0] as u64;
+        g += px[1] as u64;
+        b += px[2] as u64;
+    }
+    ((r / n) as u32, (g / n) as u32, (b / n) as u32)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sample_art_item(id: &str, name: &str) -> ArtItem {
-        ArtItem {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn sniffs() {
+        assert_eq!(sniff(&[0x89, b'P', b'N', b'G', 0, 0, 0, 0]), Format::Png);
+        assert_eq!(sniff(&[0xFF, 0xD8, 0xFF, 0xE0]), Format::Jpeg);
+        assert_eq!(sniff(b"GIF89a"), Format::Gif);
+        assert_eq!(sniff(b"BMxx"), Format::Bmp);
+        assert_eq!(sniff(b"<svg x"), Format::Svg);
+        assert_eq!(sniff(&[1, 2, 3, 4]), Format::Unknown);
     }
 
     #[test]
-    fn test_create() {
-        let m = Art::new("Art");
-        assert_eq!(m.name, "Art");
-        assert_eq!(m.art_item_count(), 0);
-        assert_eq!(m.event_count(), 0);
-    }
-
-    #[test]
-    fn test_add_art_item() {
-        let mut m = Art::new("Art");
-        m.add_art_item(sample_art_item("a1", "Alpha")).unwrap();
-        assert_eq!(m.art_item_count(), 1);
-        assert!(m.get_art_item("a1").is_some());
-    }
-
-    #[test]
-    fn test_empty_name_rejected() {
-        let mut m = Art::new("Art");
-        assert!(m.add_art_item(sample_art_item("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = Art::new("Art");
-        m.add_art_item(sample_art_item("x", "One")).unwrap();
-        assert!(m.add_art_item(sample_art_item("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = Art::new("Art");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
-        };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+    fn ppm_parse() {
+        let mut d = b"P6\n2 2\n255\n".to_vec();
+        d.extend_from_slice(&[255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
+        let p = parse_ppm(&d).unwrap();
+        assert_eq!((p.w, p.h), (2, 2));
+        assert_eq!(avg_color(&p), (127, 127, 127));
     }
 }
