@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-art — CLI over the persistent art-item store.
 //!
 //! Commands:
