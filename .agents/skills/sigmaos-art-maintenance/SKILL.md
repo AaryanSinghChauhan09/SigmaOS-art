@@ -1,6 +1,6 @@
 ---
 name: sigmaos-art-maintenance
-description: Maintain SigmaOS-art (system): Art component for SigmaOS
+description: "Maintain SigmaOS-art (system): Art component for SigmaOS"
 ---
 
 # SigmaOS-art Maintenance & Parity Skill
