@@ -3,7 +3,7 @@ name = "SigmaOS-art"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Art component for SigmaOS"
+description = "image asset identification and basic analysis"
 upstream = []
 
 [contract]
