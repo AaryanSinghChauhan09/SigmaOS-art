@@ -7,7 +7,7 @@ description = "image asset identification and basic analysis"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["SigmaOS-art", "sigmaos-art"]
 depends_on = ["SigmaOS-system"]
 
 [maturity]
