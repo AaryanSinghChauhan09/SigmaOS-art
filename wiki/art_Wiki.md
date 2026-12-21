@@ -1,6 +1,6 @@
 # SigmaOS-art Component Wiki
 
-Art component for SigmaOS
+image asset identification and basic analysis
 
 ## Component contract
 
