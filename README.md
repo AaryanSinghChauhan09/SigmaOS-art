@@ -1,6 +1,6 @@
 # SigmaOS-art
 
-- **Description:** Art component for SigmaOS
+- **Description:** image asset identification and basic analysis
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~209 non-empty LOC
 - **Tests:** `tests/` present

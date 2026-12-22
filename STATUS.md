@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** Art component for SigmaOS
+- **Description:** image asset identification and basic analysis
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-art` · Version `0.1.0` · Kind `common_lib` · Category `Developer Tools`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
