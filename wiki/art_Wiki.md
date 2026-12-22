@@ -4,7 +4,7 @@ image asset identification and basic analysis
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `SigmaOS-art`, `sigmaos-art`
 - **Depends on:** SigmaOS-system
 - **Maturity:** Implemented
 - **Language:** rust
