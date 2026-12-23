@@ -20,7 +20,7 @@ Use this skill whenever modifying `SigmaOS-art` code, tests, manifests, or docum
 | **Language** | rust |
 | **License** | GPL-3.0-or-later |
 | **Tier** | Tier 2 |
-| **Provides** | "component" |
+| **Provides** | "SigmaOS-art", "sigmaos-art" |
 | **Depends on** | "SigmaOS-system" |
 
 ## 2. Current Status
